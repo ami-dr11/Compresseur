@@ -164,6 +164,12 @@ def _rich_display(candidate: Candidate) -> str:
     return label
 
 
+def _short_display(candidate: Candidate) -> str:
+    """Compact label that fits in a narrow Streamlit metric tile."""
+
+    return candidate.display
+
+
 def _metadata(
     *,
     selected: Candidate,
@@ -179,6 +185,7 @@ def _metadata(
         "media_type": info.media_type,
         "codec_id": selected.codec_id,
         "codec": _rich_display(selected),
+        "codec_short": _short_display(selected),
         "filename": filename,
         "output_filename": selected.output_filename,
         "original_size": len(original),

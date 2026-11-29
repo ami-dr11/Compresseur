@@ -29,6 +29,7 @@ from compressor.container import MAGIC_V1
 from compressor.images import image_codec_status
 from compressor.tools import ffmpeg_path
 from compressor.video import video_codec_status
+from compression_core import native_output, preview_image
 
 
 def make_image(size: tuple[int, int] = (96, 96)) -> bytes:
@@ -70,11 +71,17 @@ class ContainerTests(unittest.TestCase):
         self.assertEqual(metadata["media_type"], "text")
         self.assertIn("(sans perte)", metadata["codec"])
         self.assertNotIn("(sans perte) (sans perte)", metadata["codec"])
+        self.assertLessEqual(len(metadata["codec_short"]), 20)
+        self.assertIn(metadata["codec_short"], metadata["codec"])
         self.assertGreater(metadata["compressed_size"], 0)
 
         restored, filename = decompress_file(container)
         self.assertEqual(restored, data)
         self.assertEqual(filename, "notes.txt")
+
+        native, native_name = native_output(container)
+        self.assertTrue(native_name.startswith("notes.txt."))
+        self.assertEqual(get_codec(metadata["codec_id"]).decompress(native), data)
 
     def test_v1_container_is_still_readable(self):
         data = b"legacy payload" * 100
@@ -142,6 +149,7 @@ class ImageCodecTests(unittest.TestCase):
         self.assertEqual(metadata["mode"], "lossy")
         self.assertEqual(metadata["output_filename"], "gradient.avif")
         self.assertIn("(avec perte)", metadata["codec"])
+        self.assertEqual(metadata["codec_short"], "AVIF q50")
         self.assertGreater(metadata["metrics"]["psnr"], 30.0)
 
         restored, filename = decompress_file(result.container)
@@ -149,6 +157,10 @@ class ImageCodecTests(unittest.TestCase):
         self.assertEqual(restored, result.selected.payload)
         self.assertNotEqual(restored, self.image)
         self.assertEqual(restored[4:12], b"ftypavif")
+
+        native, native_name = native_output(result.container)
+        self.assertEqual(native, result.selected.payload)
+        self.assertEqual(native_name, "gradient.avif")
 
     def test_png8_restores_a_png(self):
         result = self._analyze("png-8")
@@ -177,6 +189,20 @@ class ImageCodecTests(unittest.TestCase):
         restored, filename = decompress_file(result.container)
         self.assertEqual(filename, "gradient.jxl")
         self.assertTrue(restored.startswith(b"\xff\x0a") or b"JXL " in restored[:16])
+
+    @unittest.skipUnless(image_codec_status()["jpeg-xl"], "JPEG XL indisponible")
+    def test_jxl_preview_is_a_png(self):
+        result = self._analyze(
+            "jpeg-xl",
+            jxl_quality_levels=(100,),
+            include_jxl_lossless=False,
+        )
+        restored, filename = decompress_file(result.container)
+        preview = preview_image(restored, filename)
+        self.assertIsNotNone(preview)
+        with Image.open(BytesIO(preview)) as image:
+            self.assertEqual(image.format, "PNG")
+            self.assertEqual(image.size, (96, 96))
 
     @unittest.skipUnless(image_codec_status()["djvu"], "DjVu indisponible")
     def test_djvu_restores_a_djvu(self):

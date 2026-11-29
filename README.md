@@ -184,6 +184,13 @@ Streamlit affiche une adresse dans le terminal, généralement
 `http://localhost:8501`. Ouvrez-la dans votre navigateur, déposez un fichier
 puis cliquez sur **Compresser le fichier**.
 
+Le panneau de résultats propose deux téléchargements : le conteneur `.bin`
+(restauration vérifiée par SHA-256) et le fichier compressé natif (`.avif`,
+`.br`, `.webm`, …). La tuile « Méthode utilisée » affiche un libellé court ;
+le détail complet figure dans une légende. Les tuiles de métriques affichent
+les valeurs mesurées par le moteur. L'aperçu du fichier restauré est lu depuis
+le conteneur ; JPEG XL et DjVu sont convertis en PNG pour cet aperçu.
+
 Pour utiliser un autre port si le 8501 est occupé :
 
 ```bash
@@ -276,9 +283,11 @@ les outils externes sont absents sont ignorés automatiquement.
 
 - `app.py` est inchangé ; son texte d'aide mentionne encore l'ancien
   comportement sans perte uniquement.
-- Pour un média avec perte, le front compare le média extrait aux octets
-  d'origine : les champs MSE, PSNR, SSIM et MAE affichent donc `N/A`, même si le
-  codec a respecté les seuils.
+- Pour un média avec perte, les tuiles affichent les métriques mesurées par le
+  moteur pendant la compression (et non une comparaison octet par octet avec
+  l'original). Le libellé court de la méthode figure dans la tuile et le détail
+  complet dans une légende. L'MSE est masquée pour l'audio et la vidéo car son
+  échelle n'est pas comparable à celle des images.
 - La prévisualisation navigateur dépend du codec : WMA, AC-3, DTS et AMR ne
   sont pas toujours lisibles dans le navigateur, mais le téléchargement
   fonctionne.

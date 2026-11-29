@@ -10,6 +10,8 @@ from compression_core import (
     available_codecs,
     compress_file,
     decompress_file,
+    native_output,
+    preview_image,
 )
 
 
@@ -34,8 +36,9 @@ def image_details(data: bytes) -> tuple[int, int, str] | None:
 
 def render_preview(data: bytes, filename: str) -> None:
     mime_type, _ = mimetypes.guess_type(filename)
-    if image_details(data):
-        st.image(data, caption=filename, use_container_width=True)
+    preview = preview_image(data, filename) or data
+    if image_details(preview):
+        st.image(preview, caption=filename, use_container_width=True)
         return
     if mime_type and mime_type.startswith("audio/"):
         st.audio(data, format=mime_type)
@@ -146,25 +149,92 @@ if uploaded is not None:
                 mime="application/octet-stream",
                 use_container_width=True,
             )
+            native_data, native_name = native_output(result["data"])
+            st.download_button(
+                "Télécharger le fichier compressé natif",
+                data=native_data,
+                file_name=Path(native_name).name,
+                mime="application/octet-stream",
+                use_container_width=True,
+            )
+            st.caption(
+                f"Fichier natif : {native_name}. Le `.bin` contient les "
+                "métadonnées et permet une restauration vérifiée par SHA-256."
+            )
             st.markdown("**Aperçu du contenu récupérable**")
             render_preview(result["restored"], result["restored_name"])
 
         details = image_details(original)
-        image_metrics_available = details is not None and result["restored"] == original
+        lossless_image = details is not None and result["restored"] == original
+        stored_metrics = metadata.get("metrics") or {}
+        if lossless_image:
+            metric_values = {
+                "MSE": "0",
+                "PSNR": "∞ dB",
+                "SSIM": "1,000",
+                "MAE": "0",
+            }
+        elif stored_metrics:
+            mse = stored_metrics.get("mse")
+            psnr = stored_metrics.get("psnr")
+            ssim = stored_metrics.get("ssim")
+            mae = stored_metrics.get("mae")
+            metric_values = {
+                # L'MSE audio est calculée sur des échantillons PCM 16 bits :
+                # sa valeur n'est pas comparable à l'MSE d'une image.
+                "MSE": (
+                    "N/A"
+                    if mse is None
+                    or metadata.get("media_type") in ("audio", "video")
+                    else f"{mse:.2f}"
+                ),
+                "PSNR": (
+                    "∞ dB"
+                    if psnr is None and mse == 0
+                    else ("N/A" if psnr is None else f"{psnr:.1f} dB")
+                ),
+                "SSIM": "N/A" if ssim is None else f"{ssim:.3f}",
+                "MAE": "N/A" if mae is None else f"{mae:.2f}",
+            }
+        else:
+            metric_values = {
+                "MSE": "N/A",
+                "PSNR": "N/A",
+                "SSIM": "N/A",
+                "MAE": "N/A",
+            }
+
         st.subheader("Paramètres du résultat compressé")
         parameter_columns = st.columns(5)
-        parameter_columns[0].metric("Méthode utilisée", str(metadata["codec"]))
-        parameter_columns[1].metric("MSE", "0" if image_metrics_available else "N/A")
-        parameter_columns[2].metric("PSNR", "∞ dB" if image_metrics_available else "N/A")
-        parameter_columns[3].metric("SSIM", "1,000" if image_metrics_available else "N/A")
-        parameter_columns[4].metric("MAE", "0" if image_metrics_available else "N/A")
-        if image_metrics_available:
+        parameter_columns[0].metric(
+            "Méthode utilisée",
+            metadata.get("codec_short") or str(metadata["codec"]),
+        )
+        parameter_columns[1].metric("MSE", metric_values["MSE"])
+        parameter_columns[2].metric("PSNR", metric_values["PSNR"])
+        parameter_columns[3].metric("SSIM", metric_values["SSIM"])
+        parameter_columns[4].metric("MAE", metric_values["MAE"])
+        if metadata.get("codec_short"):
+            st.caption(f"Méthode détaillée : {metadata['codec']}")
+
+        if lossless_image:
             st.success("Seuils atteints : MSE ≤ 35, PSNR > 35 dB et SSIM > 0,95.")
             st.caption(
                 f"Image détectée : {details[0]} × {details[1]} pixels ({details[2]}). "
                 "Les valeurs sont calculées après restauration du .bin ; "
                 "l'égalité exacte avec l'original donne MSE = 0, MAE = 0, "
                 "PSNR infini et SSIM = 1."
+            )
+        elif stored_metrics:
+            st.success(
+                "Seuils de qualité appliqués lors de la sélection du codec ; "
+                "métriques mesurées pendant la compression."
+            )
+            st.caption(
+                "Ces valeurs proviennent de l'analyse du codec choisi. "
+                "La restauration d'un média avec perte fournit le fichier "
+                f"compressé ({Path(result['restored_name']).name}), "
+                "pas les octets d'origine."
             )
         else:
             st.info(
